@@ -493,8 +493,33 @@ func tsvField(s string) string {
 //
 // No C lines: nothing running, and the menu hides Contracts.
 func (s *Session) Contracts(ctx context.Context, dir, raFile string) error {
+	err := s.contracts(ctx, dir, raFile)
+	// why the last look failed, beside the file, for File Access; gone once one works
+	problem := filepath.Join(dir, "contracts-error.txt")
+	if err != nil {
+		_ = os.WriteFile(problem, []byte(time.Now().Format(time.RFC3339)+"  "+err.Error()+"\n"), 0o644)
+	} else {
+		_ = os.Remove(problem)
+	}
+	return err
+}
+
+func (s *Session) contracts(ctx context.Context, dir, raFile string) error {
 	logger := slog.Default()
-	if err := s.Online(); err != nil {
+	// Started in the background as Wi-Fi comes up, when names may not resolve
+	// for a few seconds yet: a few tries before giving up.
+	var err error
+	for try := 0; try < 4; try++ {
+		if err = s.Online(); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
+	if err != nil {
 		return err
 	}
 	s.Events.Stage("contracts", "Looking for contracts")
@@ -529,8 +554,11 @@ func (s *Session) Contracts(ctx context.Context, dir, raFile string) error {
 		if c.Active(now) {
 			running = append(running, c)
 		}
+		logger.Info("Contract", "id", c.ID, "game", c.Game, "invited", len(c.invited()), "answered", len(c.Answers),
+			"notes", len(notes[c.RomID]), "cancelled_by", c.CancelledBy, "start", c.Start(), "end", c.End(), "now", now)
 	}
 	sort.SliceStable(running, func(i, j int) bool { return running[i].End() < running[j].End() })
+	logger.Info("Contracts", "collections", len(collections), "contracts", len(contracts), "running", len(running))
 
 	me, key := ReadRAFile(raFile)
 	ra := RAWeb{Key: key}
