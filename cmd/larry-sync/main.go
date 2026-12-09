@@ -60,7 +60,9 @@ Commands:
   bios --platform FS_SLUG
         Download any BIOS files missing for a platform.
   saves [--rom ID] [--direction both|pull|push]
-        Sync saves with the server. Conflicts are reported, never overwritten.
+        Sync saves with the server. A save changed on both sides goes the newer way.
+  contracts
+        Write the running RomM TV contracts, and everyone's progress, for the menu.
   list-saves (--rom ID | --path FILE)
         List a game's saves on the server, newest first, one SAVE line each.
   choose-save (--rom ID | --path FILE) --save ID
@@ -332,6 +334,15 @@ func dispatch(ctx context.Context, events *headless.Events, command string, args
 		// beside the catalog, as the save pictures are
 		dir := filepath.Join(filepath.Dir(headless.ExportDir()), "music")
 		return headless.NewMusic(*card, dir, events).Next(ctx, *source)
+
+	case "contracts":
+		if err := flags.Parse(args); err != nil {
+			return usageError{err}
+		}
+		dir := filepath.Dir(headless.ExportDir())
+		return withSession(events, func(session *headless.Session) error {
+			return session.Contracts(ctx, dir, filepath.Join(cardPath(), "retroachievements.txt"))
+		})
 
 	case "list-saves":
 		rom := flags.Int("rom", 0, "rom id")
