@@ -488,7 +488,7 @@ func tsvField(s string) string {
 // progress when there is a web API key, to dir/contracts.tsv:
 //
 //	#	<updated millis>	<1 with progress, 0 without>	<your RetroAchievements name>
-//	C	<id>	<game>	<platform>	<payout>	<start millis>	<end millis>	<players, comma separated>
+//	C	<id>	<game>	<platform>	<payout>	<start millis>	<end millis>	<players, comma separated>	<RomM game id>	<RetroAchievements game id>
 //	S	<id>	<user>	<score>	<total>	<unit>	<finished 0/1>	<what they're doing in the game>
 //
 // No C lines: nothing running, and the menu hides Contracts.
@@ -570,8 +570,8 @@ func (s *Session) contracts(ctx context.Context, dir, raFile string) error {
 	fmt.Fprintf(&b, "#\t%d\t%s\t%s\n", now, withProgress, tsvField(me))
 	for i, c := range running {
 		start, end := c.Start(), c.End()
-		fmt.Fprintf(&b, "C\t%d\t%s\t%s\t%s\t%d\t%d\t%s\n", c.ID, tsvField(c.Game), tsvField(c.Platform),
-			tsvField(c.Reward), start, end, tsvField(strings.Join(c.Participants(), ", ")))
+		fmt.Fprintf(&b, "C\t%d\t%s\t%s\t%s\t%d\t%d\t%s\t%d\t%d\n", c.ID, tsvField(c.Game), tsvField(c.Platform),
+			tsvField(c.Reward), start, end, tsvField(strings.Join(c.Participants(), ", ")), c.RomID, c.RAGameID)
 		if key == "" || c.RAGameID == 0 {
 			continue
 		}
@@ -608,5 +608,53 @@ func (s *Session) contracts(ctx context.Context, dir, raFile string) error {
 		return err
 	}
 	s.Events.Result("contracts", strconv.Itoa(len(running)))
+	return nil
+}
+
+// RAComment is one comment on an achievement.
+type RAComment struct {
+	User string `json:"User"`
+	When string `json:"Submitted"`
+	Text string `json:"CommentText"`
+}
+
+func (r RAWeb) comments(ctx context.Context, achievement int) ([]RAComment, error) {
+	var o struct {
+		Results []RAComment `json:"Results"`
+	}
+	err := r.get(ctx, "API_GetComments", url.Values{"i": {strconv.Itoa(achievement)}, "t": {"2"}, "c": {"100"}}, &o)
+	return o.Results, err
+}
+
+// AchievementComments writes the comments on an achievement to out, newest
+// first, one a line: <user> TAB <date> TAB <text>. It needs the web API key
+// from retroachievements.txt; it does not need RomM.
+func AchievementComments(ctx context.Context, events *Events, raFile string, achievement int, out string) error {
+	_, key := ReadRAFile(raFile)
+	if key == "" {
+		return fmt.Errorf("add your RetroAchievements web API key to retroachievements.txt (web api key: YOURKEY) to read comments")
+	}
+	events.Stage("comments", "Reading comments")
+	list, err := RAWeb{Key: key}.comments(ctx, achievement)
+	if err != nil {
+		return err
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].When > list[j].When })
+	var b strings.Builder
+	for _, c := range list {
+		when := c.When
+		if len(when) >= 10 {
+			when = when[:10]
+		}
+		fmt.Fprintf(&b, "%s\t%s\t%s\n", tsvField(c.User), tsvField(when), tsvField(c.Text))
+	}
+	tmp := out + ".tmp"
+	if err := os.WriteFile(tmp, []byte(b.String()), 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, out); err != nil {
+		return err
+	}
+	events.Result("comments", strconv.Itoa(len(list)))
 	return nil
 }

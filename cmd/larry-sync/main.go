@@ -61,6 +61,8 @@ Commands:
         Download any BIOS files missing for a platform.
   saves [--rom ID] [--direction both|pull|push]
         Sync saves with the server. A save changed on both sides goes the newer way.
+  ra-comments --achievement N [--out FILE]
+        Write the RetroAchievements comments on an achievement (needs the web API key).
   contracts
         Write the running RomM TV contracts, and everyone's progress, for the menu.
   list-saves (--rom ID | --path FILE)
@@ -334,6 +336,17 @@ func dispatch(ctx context.Context, events *headless.Events, command string, args
 		// beside the catalog, as the save pictures are
 		dir := filepath.Join(filepath.Dir(headless.ExportDir()), "music")
 		return headless.NewMusic(*card, dir, events).Next(ctx, *source)
+
+	case "ra-comments":
+		achievement := flags.Int("achievement", 0, "the RetroAchievements achievement id")
+		out := flags.String("out", "/tmp/larry-comments.tsv", "where to write the comments")
+		if err := flags.Parse(args); err != nil {
+			return usageError{err}
+		}
+		if *achievement <= 0 {
+			return usageError{errors.New("--achievement is required")}
+		}
+		return headless.AchievementComments(ctx, events, filepath.Join(cardPath(), "retroachievements.txt"), *achievement, *out)
 
 	case "contracts":
 		if err := flags.Parse(args); err != nil {

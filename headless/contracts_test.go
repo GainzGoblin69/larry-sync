@@ -1,6 +1,9 @@
 package headless
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -110,5 +113,20 @@ func TestReadRAFileFindsTheWebAPIKey(t *testing.T) {
 	user, key := ReadRAFile(path)
 	if user != "GainzGoblin" || key != "abc123" {
 		t.Fatalf("%q %q", user, key)
+	}
+}
+
+func TestAchievementCommentsNewestFirst(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("y") != "k" || r.URL.Query().Get("i") != "9" || r.URL.Query().Get("t") != "2" {
+			http.Error(w, "bad", 400)
+			return
+		}
+		w.Write([]byte(`{"Count":2,"Results":[{"User":"old","Submitted":"2020-01-02T03:04:05.000000Z","CommentText":"first\nline"},{"User":"new","Submitted":"2024-05-06T00:00:00.000000Z","CommentText":"tip"}]}`))
+	}))
+	defer server.Close()
+	list, err := RAWeb{Key: "k", Base: server.URL + "/"}.comments(context.Background(), 9)
+	if err != nil || len(list) != 2 || list[0].User != "old" {
+		t.Fatalf("%v %v", list, err)
 	}
 }
